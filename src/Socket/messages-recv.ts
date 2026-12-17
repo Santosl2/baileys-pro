@@ -1145,6 +1145,15 @@ export const makeMessagesRecvSocket = (config: SocketConfig) => {
 		}
 	}
 
+	const handleStatus = async (node: BinaryNode) => {
+		// The offline queue loop has no catch: a throw here would stall it for this socket
+		try {
+			await sendMessageAck(node)
+		} catch (error) {
+			onUnexpectedError(error as Error, 'acking status')
+		}
+	}
+
 	const handleNotification = async (node: BinaryNode) => {
 		const remoteJid = node.attrs.from
 		if (shouldIgnoreJid(remoteJid!) && remoteJid !== S_WHATSAPP_NET) {
@@ -1190,14 +1199,13 @@ export const makeMessagesRecvSocket = (config: SocketConfig) => {
 		}
 
 		const encNode = getBinaryNodeChild(node, 'enc')
-		
+
 		// TODO: temporary fix for crashes and issues resulting of failed msmsg decryption
 		if (encNode && encNode.attrs.type === 'msmsg') {
 			logger.debug({ key: node.attrs.key }, 'ignored msmsg')
 			await sendMessageAck(node, NACK_REASONS.MissingMessageSecret)
 			return
 		}
-
 
 		const {
 			fullMessage: msg,
@@ -1516,7 +1524,7 @@ export const makeMessagesRecvSocket = (config: SocketConfig) => {
 		}
 	}
 
-	type MessageType = 'message' | 'call' | 'receipt' | 'notification'
+	type MessageType = 'message' | 'call' | 'receipt' | 'notification' | 'status'
 
 	type OfflineNode = {
 		type: MessageType
@@ -1533,7 +1541,8 @@ export const makeMessagesRecvSocket = (config: SocketConfig) => {
 			['message', handleMessage],
 			['call', handleCall],
 			['receipt', handleReceipt],
-			['notification', handleNotification]
+			['notification', handleNotification],
+			['status', handleStatus]
 		])
 		const nodes: OfflineNode[] = []
 		let isProcessing = false
@@ -1615,6 +1624,9 @@ export const makeMessagesRecvSocket = (config: SocketConfig) => {
 
 	ws.on('CB:notification', async (node: BinaryNode) => {
 		await processNode('notification', node, 'handling notification', handleNotification)
+	})
+	ws.on('CB:status', async node => {
+		await processNode('status', node, 'handling status', handleStatus)
 	})
 	ws.on('CB:ack,class:message', (node: BinaryNode) => {
 		handleBadAck(node).catch(error => onUnexpectedError(error, 'handling bad ack'))
